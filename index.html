@@ -406,7 +406,7 @@ async function fetchCatalog(force){
       // token ikut dikirim: server memakainya untuk menyertakan HPP bagi direktur yang masuk
       const products=await allPages('products',m.n.p,m.per.p,{token:tok});
       const inc=await allPages('includes',m.n.i,m.per.i,{token:tok});
-      return {version:m.version,companies:m.companies,promos:m.promos,products,includes:inc,src:'api'};
+      return {version:m.version,companies:m.companies,promos:m.promos,hppAda:m.hppAda,products,includes:inc,src:'api'};
     }
     catch(e){apiNote='Situs tidak bisa menghubungi Apps Script ('+e.message+'), jadi sementara memakai salinan data.json. Foto, diskon, dan login direktur belum aktif. Periksa URL API di bagian PENGATURAN pada baris-baris paling atas index.html, dan pastikan deployment Apps Script disetel "Who has access: Anyone".'}
   }
@@ -464,7 +464,8 @@ function apply(){
 }
 /* HPP hanya dikirim server untuk direktur yang sedang masuk, jadi p.hpp tidak pernah
    ada di katalog publik. Yang ditampilkan: modal, untung, dan marginnya. */
-const hppDidukung=()=>isAdm()&&P.some(x=>'hpp' in x);
+// server memberi tahu lewat meta.hppAda; cadangannya: ada produk yang sudah mengisi hpp
+const hppDidukung=()=>isAdm()&&!!((D&&D.hppAda)||P.some(x=>'hpp' in x));
 const hppOf=p=>isAdm()&&p.hpp!=null&&p.hpp!==''?Number(p.hpp):null;
 function hppHtml(p){
   if(!hppDidukung())return '';
