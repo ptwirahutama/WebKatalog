@@ -236,6 +236,9 @@ tr.grp td{color:var(--accent);font-weight:600;padding-top:16px}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .note{font-size:12.5px;color:var(--muted)}
 .tg{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 6px;font-size:13.5px}
+.hpp{font-size:12px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
+.hpp.kosong{opacity:.6;font-style:italic}
+.hpp.rugi{color:#c0392b;font-weight:600}
 .adbox{background:var(--tile);padding:16px;margin-top:22px}
 .adbox h3{margin:0 0 12px;font-size:14px}
 .fr{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
@@ -308,7 +311,7 @@ tr.grp td{color:var(--accent);font-weight:600;padding-top:16px}
       <select class="sel" id="tipe" aria-label="Tipe produk"><option value="">Semua tipe</option><option value="Paket">Paket (1 set lengkap)</option><option value="Satuan">Satuan</option></select>
       <span class="sp"></span>
       <select class="sel" id="sort" aria-label="Urutkan">
-        <option value="urut">Urutan katalog</option><option value="nama">Nama A-Z</option><option value="asc">Harga terendah</option><option value="desc">Harga tertinggi</option><option value="disc">Diskon terbesar</option>
+        <option value="foto">Berfoto dulu</option><option value="urut">Urutan katalog</option><option value="nama">Nama A-Z</option><option value="asc">Harga terendah</option><option value="desc">Harga tertinggi</option><option value="disc">Diskon terbesar</option>
       </select>
     </div>
   </header>
@@ -400,7 +403,8 @@ async function fetchCatalog(force){
     try{
       const tok=ses?ses.token:'';
       const m=await apiData('meta',{token:tok});
-      const products=await allPages('products',m.n.p,m.per.p,{});
+      // token ikut dikirim: server memakainya untuk menyertakan HPP bagi direktur yang masuk
+      const products=await allPages('products',m.n.p,m.per.p,{token:tok});
       const inc=await allPages('includes',m.n.i,m.per.i,{token:tok});
       return {version:m.version,companies:m.companies,promos:m.promos,products,includes:inc,src:'api'};
     }
@@ -447,6 +451,8 @@ function buildFilters(){
 function apply(){
   const toks=$('q').value.toLowerCase().split(/\s+/).filter(Boolean),sub=$('sub').value,tp=$('tipe').value,so=$('sort').value;
   view=P.filter(p=>(!cat||p.kat===cat)&&(!sub||p.sub===sub)&&(!tp||p.tipe===tp)&&toks.every(t=>p.hay.includes(t)||(codeOf(p)||'').toLowerCase().includes(t)));
+  // urutan bawaan: produk yang sudah ada fotonya di depan, sisanya tetap urutan katalog
+  if(so==='foto')view.sort((a,b)=>(fotoUrl(b)?1:0)-(fotoUrl(a)?1:0));
   if(so==='nama')view.sort((a,b)=>a.tampil.localeCompare(b.tampil));
   if(so==='asc'||so==='desc')view.sort((a,b)=>((final(a)??Infinity)-(final(b)??Infinity))*(so==='asc'?1:-1)||0);
   if(so==='disc')view.sort((a,b)=>((disc(b)?.pct||0)-(disc(a)?.pct||0)));
@@ -455,6 +461,17 @@ function apply(){
   $('count').textContent=`${view.length} dari ${P.length} produk`;
   $('hint').textContent='Harga dalam Rupiah, belum termasuk pajak dan ongkos kirim';
   $('empty').hidden=view.length>0;
+}
+/* HPP hanya dikirim server untuk direktur yang sedang masuk, jadi p.hpp tidak pernah
+   ada di katalog publik. Yang ditampilkan: modal, untung, dan marginnya. */
+const hppDidukung=()=>isAdm()&&P.some(x=>'hpp' in x);
+const hppOf=p=>isAdm()&&p.hpp!=null&&p.hpp!==''?Number(p.hpp):null;
+function hppHtml(p){
+  if(!hppDidukung())return '';
+  const h=hppOf(p); if(h==null)return '<div class="hpp kosong">HPP belum diisi</div>';
+  const j=final(p); if(j==null||!j)return `<div class="hpp">HPP ${rp(h)}</div>`;
+  const u=j-h, m=Math.round(u/j*1000)/10;
+  return `<div class="hpp${u<0?' rugi':''}">HPP ${rp(h)} &middot; untung ${rp(u)} (${m}%)</div>`;
 }
 function priceHtml(p,cls=''){
   if(p.harga==null)return `<div class="price">Hubungi kami</div>`;
@@ -466,7 +483,7 @@ function card(p){
     (d?`<div class="off">-${d.pct}%</div>`:'')+(p.tipe==='Paket'?`<div class="badge">Paket ${p.nI||p.items.length} item</div>`:'');
   return `<button class="card" type="button" data-id="${esc(p.id)}"><div class="thumb">${t}</div><div class="cb">
     <div class="nm">${esc(p.tampil)}</div><div class="kode">${esc(codeOf(p))}</div>
-    ${p.std?`<div class="std">${esc(p.std)}</div>`:''}${priceHtml(p)}</div></button>`}
+    ${p.std?`<div class="std">${esc(p.std)}</div>`:''}${priceHtml(p)}${hppHtml(p)}</div></button>`}
 const imgTag=(u,fallback)=>u?`<img src="${esc(u)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${esc(fallback)}'}))">`:`<span>${esc(fallback)}</span>`;
 /* Prakarsa: satu produk satu baris daftar, kode dan standar di depan */
 function row(p){
@@ -522,7 +539,7 @@ function openDetail(id,push=true){
     <div class="kode">${esc(codeOf(p))} &middot; ${esc(p.kat)} / ${esc(p.sub)}</div>
     <h2>${esc(p.tampil)}</h2>
     <div class="hero">${u?`<img src="${esc(u)}" alt="${esc(p.tampil)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'Belum ada foto'}))">`:'<span>Belum ada foto</span>'}</div>
-    <div class="big${d?' s':''}">${big}</div><div class="note">${p.tipe==='Paket'?'Harga 1 set lengkap':'Harga per '+esc(p.sat)}, belum termasuk pajak dan ongkos kirim</div>
+    <div class="big${d?' s':''}">${big}</div>${hppHtml(p)}<div class="note">${p.tipe==='Paket'?'Harga 1 set lengkap':'Harga per '+esc(p.sat)}, belum termasuk pajak dan ongkos kirim</div>
     ${c.wa?`<div class="acts"><a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(p))}">${WA_ICON}Tanya produk ini</a></div>`:`<p class="note">Nomor WhatsApp belum diisi. Isi di bagian PENGATURAN paling atas index.html, atau di tab Perusahaan, agar tombol "Tanya produk ini" muncul.</p>`}
     <dl class="dl">${p.std?`<dt>Standar</dt><dd>${esc(p.std)}</dd>`:''}<dt>Satuan</dt><dd>${fmtQ(p.qty)} ${esc(p.sat)}</dd><dt>Tipe</dt><dd>${esc(p.tipe)}</dd></dl>
     ${p.spec?`<h3>Spesifikasi</h3><div class="spec">${esc(p.spec)}</div>`:''}
@@ -532,6 +549,10 @@ function openDetail(id,push=true){
       <div class="fr"><label>Foto produk (dipakai bersama kedua perusahaan)<input class="in" id="ph" type="file" accept="image/*" style="padding-top:8px"></label></div>
       <div class="fr"><label>Diskon (%)<input class="in" id="dp" type="number" min="0" max="90" step="0.5" value="${dd.p||''}" placeholder="0"></label>
         <label>Mulai<input class="in" id="ds" type="date" value="${esc(dd.s||'')}"></label><label>Sampai<input class="in" id="de" type="date" value="${esc(dd.e||'')}"></label></div>
+      ${hppDidukung()?`<div class="fr"><label>HPP / harga modal (Rp)<input class="in" id="hp" type="text" inputmode="numeric"
+        value="${p.hpp!=null&&p.hpp!==''?esc(String(p.hpp)):''}" placeholder="kosongkan kalau belum tahu"></label>
+        <label>&nbsp;<button class="btn alt" type="button" data-savehpp="${esc(p.id)}" style="width:100%">Simpan HPP</button></label></div>
+      <p class="note">HPP hanya terlihat saat masuk sebagai direktur; katalog publik tidak pernah memuatnya.</p>`:''}
       <div class="acts" style="margin-top:4px"><button class="btn" type="button" data-savedisc="${esc(p.id)}">Simpan diskon</button>${dd.p?`<button class="btn alt" type="button" data-cleardisc="${esc(p.id)}">Hapus diskon</button>`:''}</div>
       <p class="note">Diskon hanya berlaku untuk ${esc(c.nama)} dan dipotong dari harga normal.</p><div class="err" id="aerr"></div></div>`:''}
   </aside>`;
@@ -597,6 +618,15 @@ async function saveDisc(id,clear){
   const p=P.find(x=>x.id===id);p.d={...(p.d||{})};if(v)p.d[co]={p:v,s,e};else delete p.d[co];
   apply();openDetail(id,false);toast(v?`Diskon ${v}% tersimpan`:'Diskon dihapus');
 }
+/* HPP disimpan dari kotak direktur; titik dan koma pemisah ribuan ikut dibersihkan */
+async function saveHpp(id){
+  const raw=$('hp').value.trim(), bersih=raw.replace(/[^\d]/g,'');
+  if(raw&&!bersih){$('aerr').textContent='HPP harus angka';return}
+  const j=await adminCall('set_hpp',{productId:id,hpp:bersih});
+  if(!j.ok){$('aerr').textContent=j.error||'Gagal menyimpan HPP';return}
+  const p=P.find(x=>x.id===id); p.hpp=j.hpp;
+  apply();openDetail(id,false);toast(bersih?`HPP ${rp(Number(bersih))} tersimpan`:'HPP dikosongkan');
+}
 function shrink(file,max=1200){return new Promise((res,rej)=>{const im=new Image(),u=URL.createObjectURL(file);
   im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
     c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.85))};
@@ -634,12 +664,13 @@ async function refresh(quiet){
 
 /* ---- events */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-id],[data-c],[data-s],[data-close],[data-savedisc],[data-cleardisc],#more,#refresh,#share,#logout,#pdisc');if(!t)return;
+  const t=e.target.closest('[data-id],[data-c],[data-s],[data-close],[data-savedisc],[data-cleardisc],[data-savehpp],#more,#refresh,#share,#logout,#pdisc');if(!t)return;
   if(t.dataset.id!==undefined)openDetail(t.dataset.id);
   else if(t.dataset.c!==undefined){cat=t.dataset.c;$('sub').value='';buildFilters();apply()}
   else if(t.dataset.s!==undefined){$('sub').value=$('sub').value===t.dataset.s?'':t.dataset.s;buildFilters();apply()}
   else if(t.id==='pdisc'){$('sort').value='disc';apply();$('grid').scrollIntoView({behavior:'smooth',block:'start'})}
   else if(t.hasAttribute('data-close'))closeLayer();
+  else if(t.dataset.savehpp)saveHpp(t.dataset.savehpp);
   else if(t.dataset.savedisc)saveDisc(t.dataset.savedisc,false);
   else if(t.dataset.cleardisc)saveDisc(t.dataset.cleardisc,true);
   else if(t.id==='more')more();
